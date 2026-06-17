@@ -1,0 +1,15 @@
+{
+  "name": "@flagflow/sdk",
+  "version": "1.0.0",
+  "description": "FlagFlow JavaScript/TypeScript SDK",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc",
+    "test": "node --test src/__tests__/client.test.mjs"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "typescript": "^5"
+  }
+}

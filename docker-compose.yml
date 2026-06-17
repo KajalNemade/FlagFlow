@@ -1,0 +1,111 @@
+name: flagflow
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: flagflow-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: flagflow
+      POSTGRES_PASSWORD: flagflow_password
+      POSTGRES_DB: flagflow
+      PGDATA: /var/lib/postgresql/data/pgdata
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./docker/scripts/init-db.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    ports:
+      - "5433:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U flagflow -d flagflow"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    networks:
+      - flagflow_net
+
+  redis:
+    image: redis:7-alpine
+    container_name: flagflow-redis
+    restart: unless-stopped
+    command: redis-server --appendonly yes --requirepass flagflow_redis_password
+    volumes:
+      - redis_data:/data
+    ports:
+      - "6380:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "flagflow_redis_password", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - flagflow_net
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: flagflow-backend
+    restart: unless-stopped
+    environment:
+      APP_ENV: development
+      SECRET_KEY: dev-secret-key-change-in-production-min-32-chars
+      POSTGRES_DB: flagflow
+      DATABASE_URL: postgresql+asyncpg://flagflow:flagflow_password@postgres:5432/flagflow
+      REDIS_URL: redis://:flagflow_redis_password@redis:6379/0
+      JWT_SECRET: dev-jwt-secret-change-in-production-min-32-chars
+      JWT_ALGORITHM: HS256
+      ACCESS_TOKEN_EXPIRE_MINUTES: "60"
+      REFRESH_TOKEN_EXPIRE_DAYS: "30"
+      CORS_ORIGINS: "http://localhost:3000,http://frontend:3000"
+      REDIS_PASSWORD: flagflow_redis_password
+      CELERY_BROKER_URL: redis://:flagflow_redis_password@redis:6379/2
+    volumes:
+      - ./backend:/app
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/api/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
+    networks:
+      - flagflow_net
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: flagflow-frontend
+    restart: unless-stopped
+    environment:
+      NODE_ENV: development
+      NEXT_PUBLIC_API_URL: http://localhost:8000
+      INTERNAL_API_URL: http://backend:8000
+    volumes:
+      - ./frontend:/app
+      - frontend_nm:/app/node_modules
+      - frontend_next:/app/.next
+    ports:
+      - "3000:3000"
+    depends_on:
+      - backend
+    networks:
+      - flagflow_net
+
+volumes:
+  postgres_data:
+  redis_data:
+  frontend_nm:
+  frontend_next:
+
+networks:
+  flagflow_net:
+    driver: bridge
